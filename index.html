@@ -1,0 +1,1842 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>A Barn For Barney's Gluttony — 3D Action RPG</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-dark: #060d0b;
+      --panel-bg: rgba(9, 20, 17, 0.86);
+      --border-emerald: rgba(16, 185, 129, 0.35);
+      --neon-emerald: #10b981;
+      --neon-mint: #34d399;
+      --danger-crimson: #ef4444;
+      --warn-amber: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-dark);
+      color: #e6fff7;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      user-select: none;
+    }
+    .font-mono-tech { font-family: 'JetBrains Mono', monospace; }
+    canvas#game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    .glass-panel {
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border-emerald);
+      box-shadow: 0 0 28px rgba(16, 185, 129, 0.08), inset 0 0 0 1px rgba(52, 211, 153, 0.08);
+    }
+    .neon-btn {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.22), rgba(5, 150, 105, 0.35));
+      border: 1px solid rgba(52, 211, 153, 0.55);
+      color: #ecfdf5;
+      transition: all 0.18s ease;
+    }
+    .neon-btn:hover:not(:disabled) {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.42), rgba(5, 150, 105, 0.6));
+      box-shadow: 0 0 18px rgba(16, 185, 129, 0.35);
+      transform: translateY(-1px);
+    }
+    .neon-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .custom-scroll::-webkit-scrollbar { width: 6px; }
+    .custom-scroll::-webkit-scrollbar-track { background: rgba(6, 13, 11, 0.6); }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(16, 185, 129, 0.45);
+      border-radius: 9999px;
+    }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 12px rgba(16, 185, 129, 0.3); }
+      50% { box-shadow: 0 0 26px rgba(52, 211, 153, 0.65); }
+    }
+    .glow-emerald { animation: pulseGlow 2.4s infinite ease-in-out; }
+    #crosshair {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: 24px;
+      height: 24px;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      z-index: 20;
+    }
+    #crosshair::before, #crosshair::after {
+      content: '';
+      position: absolute;
+      background: rgba(52, 211, 153, 0.9);
+      box-shadow: 0 0 6px rgba(16, 185, 129, 0.9);
+    }
+    #crosshair::before { width: 2px; height: 24px; left: 11px; top: 0; }
+    #crosshair::after { height: 2px; width: 24px; top: 11px; left: 0; }
+    #hitmarker {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: 34px;
+      height: 34px;
+      transform: translate(-50%, -50%) rotate(45deg) scale(0.7);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.14s ease, transform 0.14s ease;
+      z-index: 21;
+    }
+    #hitmarker.active {
+      opacity: 1;
+      transform: translate(-50%, -50%) rotate(45deg) scale(1.15);
+    }
+    #hitmarker::before, #hitmarker::after {
+      content: '';
+      position: absolute;
+      background: #34d399;
+    }
+    #hitmarker::before { width: 3px; height: 34px; left: 15.5px; top: 0; }
+    #hitmarker::after { height: 3px; width: 34px; top: 15.5px; left: 0; }
+    #damage-vignette {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0;
+      background: radial-gradient(circle, transparent 52%, rgba(239, 68, 68, 0.55) 100%);
+      transition: opacity 0.25s ease;
+      z-index: 15;
+    }
+  </style>
+</head>
+<body>
+  <!-- 3D Viewport -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Combat Reticle & Feedback -->
+  <div id="crosshair" class="hidden"></div>
+  <div id="hitmarker"></div>
+  <div id="damage-vignette"></div>
+
+  <!-- Toast / Message Box (Replaces alert/confirm) -->
+  <div id="toast-container" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 pointer-events-none w-[92vw] max-w-md"></div>
+
+  <!-- Top HUD Bar -->
+  <div id="hud-top" class="hidden fixed top-3 left-3 right-3 z-20 flex flex-wrap items-start justify-between gap-2 pointer-events-none">
+    <!-- Player Stats -->
+    <div class="glass-panel rounded-xl p-3 w-72 sm:w-80 pointer-events-auto">
+      <div class="flex items-center justify-between mb-1.5">
+        <div>
+          <div class="text-xs uppercase tracking-wider text-emerald-400 font-semibold" id="hud-class">Barn Warden</div>
+          <div class="text-sm font-bold text-white">Commander Largov <span class="text-emerald-300 font-mono-tech text-xs" id="hud-level">Lv.1</span></div>
+        </div>
+        <div class="text-right font-mono-tech text-xs">
+          <div class="text-amber-300" id="hud-gold">150 G</div>
+          <div class="text-emerald-300" id="hud-sp">0 SP</div>
+        </div>
+      </div>
+      <!-- HP -->
+      <div class="mb-1.5">
+        <div class="flex justify-between text-[11px] font-mono-tech text-emerald-200">
+          <span>HP</span><span id="hud-hp-text">120/120</span>
+        </div>
+        <div class="h-2 rounded-full bg-slate-900/90 overflow-hidden border border-emerald-500/25">
+          <div id="hud-hp-bar" class="h-full bg-gradient-to-r from-emerald-500 to-teal-300 transition-all duration-150" style="width:100%"></div>
+        </div>
+      </div>
+      <!-- Stamina -->
+      <div class="mb-1.5">
+        <div class="flex justify-between text-[11px] font-mono-tech text-cyan-200">
+          <span>STAMINA</span><span id="hud-st-text">100/100</span>
+        </div>
+        <div class="h-1.5 rounded-full bg-slate-900/90 overflow-hidden border border-cyan-500/20">
+          <div id="hud-st-bar" class="h-full bg-gradient-to-r from-cyan-500 to-emerald-300 transition-all duration-100" style="width:100%"></div>
+        </div>
+      </div>
+      <!-- XP -->
+      <div>
+        <div class="flex justify-between text-[11px] font-mono-tech text-emerald-300/80">
+          <span>XP</span><span id="hud-xp-text">0/100</span>
+        </div>
+        <div class="h-1.5 rounded-full bg-slate-900/90 overflow-hidden">
+          <div id="hud-xp-bar" class="h-full bg-emerald-400 transition-all duration-200" style="width:0%"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Boss Bar (Barney) -->
+    <div id="boss-hud" class="hidden glass-panel rounded-xl px-4 py-2.5 w-full sm:w-96 border-red-500/50 pointer-events-auto">
+      <div class="flex items-center justify-between text-xs font-bold mb-1">
+        <span class="text-red-400 tracking-wide">BARNEY THE DINOSAUR (GLUTTONY BOSS)</span>
+        <span class="font-mono-tech text-red-200" id="boss-phase">PHASE 1</span>
+      </div>
+      <div class="h-3 rounded-full bg-slate-950 overflow-hidden border border-red-500/40">
+        <div id="boss-hp-bar" class="h-full bg-gradient-to-r from-red-700 via-red-500 to-amber-400 transition-all duration-150" style="width:100%"></div>
+      </div>
+      <div class="flex justify-between text-[10px] font-mono-tech text-red-300 mt-1">
+        <span id="boss-status">Lurking in the Barn</span>
+        <span id="boss-hp-text">600/600</span>
+      </div>
+    </div>
+
+    <!-- Mini-map & Action Buttons -->
+    <div class="flex flex-col items-end gap-2 pointer-events-auto">
+      <div class="glass-panel rounded-xl p-1.5">
+        <canvas id="minimap-canvas" width="136" height="136" class="rounded-lg block"></canvas>
+      </div>
+      <div class="flex flex-wrap justify-end gap-1.5">
+        <button onclick="toggleCameraMode()" class="neon-btn rounded-lg px-2.5 py-1.5 text-xs font-semibold" title="V Key">Cam: <span id="hud-cam">3rd</span></button>
+        <button onclick="toggleTacticalMode()" class="neon-btn rounded-lg px-2.5 py-1.5 text-xs font-semibold">Turn-Based</button>
+        <button onclick="openModal('inventory')" class="neon-btn rounded-lg px-2.5 py-1.5 text-xs font-semibold">Bag [I]</button>
+        <button onclick="openModal('skills')" class="neon-btn rounded-lg px-2.5 py-1.5 text-xs font-semibold">Skills [K]</button>
+        <button onclick="toggleRigDrawer()" class="neon-btn rounded-lg px-2.5 py-1.5 text-xs font-semibold">Rig Lab</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Quest Tracker & Weapon HUD -->
+  <div id="hud-bottom" class="hidden fixed bottom-3 left-3 right-3 z-20 flex flex-wrap items-end justify-between gap-2 pointer-events-none">
+    <!-- Quests -->
+    <div class="glass-panel rounded-xl p-3 w-72 sm:w-80 pointer-events-auto max-h-48 overflow-y-auto custom-scroll">
+      <div class="flex items-center justify-between mb-1.5">
+        <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">Active Quests</span>
+        <button onclick="openModal('quests')" class="text-[11px] text-emerald-300 hover:underline">Journal</button>
+      </div>
+      <div id="hud-quests" class="space-y-2 text-xs"></div>
+    </div>
+
+    <!-- Interaction Prompt -->
+    <div id="interact-prompt" class="hidden glass-panel rounded-xl px-4 py-2 text-sm font-semibold text-emerald-200 border-emerald-400/70">
+      Press <span class="px-1.5 py-0.5 rounded bg-emerald-500/30 border border-emerald-400 font-mono-tech text-xs">E</span> <span id="interact-label">Interact</span>
+    </div>
+
+    <!-- Weapon & Controls -->
+    <div class="glass-panel rounded-xl p-3 w-72 sm:w-80 pointer-events-auto text-right">
+      <div class="text-xs font-bold text-emerald-300" id="hud-weapon">Desert Eagle Shotgun</div>
+      <div class="font-mono-tech text-lg font-extrabold text-white" id="hud-ammo">6 / 36</div>
+      <div class="text-[11px] text-emerald-200/75 mt-1">
+        WASD Move · Shift Sprint · Space Jump · LMB Fire · R Reload · V Cam · E Talk
+      </div>
+      <div class="flex justify-end gap-1.5 mt-2">
+        <button onclick="reloadWeapon()" class="neon-btn rounded-md px-2 py-1 text-[11px]">Reload [R]</button>
+        <button onclick="saveGame()" class="neon-btn rounded-md px-2 py-1 text-[11px]">Save</button>
+        <button onclick="loadGame()" class="neon-btn rounded-md px-2 py-1 text-[11px]">Load</button>
+        <button onclick="openModal('story')" class="neon-btn rounded-md px-2 py-1 text-[11px]">Lore</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Rig & Anatomy Inspector Drawer -->
+  <aside id="rig-drawer" class="hidden fixed top-20 right-3 bottom-24 z-30 w-80 sm:w-96 glass-panel rounded-2xl p-4 flex flex-col overflow-hidden">
+    <div class="flex items-center justify-between border-b border-emerald-500/30 pb-2.5 mb-3">
+      <div>
+        <h3 class="text-sm font-extrabold text-emerald-300 uppercase tracking-wider">Articulated Rig Inspector</h3>
+        <p class="text-[11px] text-emerald-100/70">8-Part Hierarchical Character Architecture</p>
+      </div>
+      <button onclick="toggleRigDrawer()" class="neon-btn rounded-lg px-2.5 py-1 text-xs">Close</button>
+    </div>
+    <div class="flex gap-2 mb-3">
+      <button id="rig-target-largov" onclick="setRigTarget('largov')" class="flex-1 neon-btn rounded-lg py-1.5 text-xs font-semibold">Largov (Hero)</button>
+      <button id="rig-target-barney" onclick="setRigTarget('barney')" class="flex-1 neon-btn rounded-lg py-1.5 text-xs font-semibold">Barney (Boss)</button>
+    </div>
+    <div id="rig-parts-list" class="space-y-2.5 overflow-y-auto custom-scroll pr-1 text-xs"></div>
+  </aside>
+
+  <!-- Dialogue Modal -->
+  <div id="dialogue-modal" class="hidden fixed inset-x-0 bottom-24 z-40 flex justify-center px-4 pointer-events-none">
+    <div class="glass-panel rounded-2xl p-5 max-w-xl w-full pointer-events-auto border-emerald-400/60">
+      <div class="flex items-center justify-between mb-2">
+        <div class="text-sm font-extrabold text-emerald-300" id="dialogue-speaker">Katty Kats</div>
+        <button onclick="closeDialogue()" class="text-xs text-emerald-200/70 hover:text-white">ESC / Close</button>
+      </div>
+      <p id="dialogue-text" class="text-sm text-emerald-50 leading-relaxed mb-4"></p>
+      <div id="dialogue-choices" class="flex flex-wrap gap-2"></div>
+    </div>
+  </div>
+
+  <!-- Turn-Based Tactical Clash Modal -->
+  <div id="tactical-modal" class="hidden fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass-panel rounded-2xl p-6 max-w-2xl w-full border-emerald-400/60">
+      <div class="flex items-center justify-between border-b border-emerald-500/30 pb-3 mb-4">
+        <div>
+          <div class="text-xs uppercase tracking-widest text-emerald-400 font-bold">Tactical Clash Mode</div>
+          <h2 class="text-xl font-extrabold text-white">Commander Largov vs. Barney the Dinosaur</h2>
+        </div>
+        <button onclick="toggleTacticalMode()" class="neon-btn rounded-lg px-3 py-1.5 text-xs">Return to 3D Action</button>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+        <div class="rounded-xl bg-emerald-950/40 border border-emerald-500/30 p-3.5">
+          <div class="text-xs text-emerald-300 font-bold">COMMANDER LARGOV</div>
+          <div class="font-mono-tech text-lg text-white mt-1" id="tb-player-hp">HP: 120/120</div>
+          <div class="font-mono-tech text-xs text-cyan-300" id="tb-player-st">Stamina: 100/100</div>
+        </div>
+        <div class="rounded-xl bg-red-950/40 border border-red-500/30 p-3.5">
+          <div class="text-xs text-red-300 font-bold">BARNEY THE DINOSAUR</div>
+          <div class="font-mono-tech text-lg text-white mt-1" id="tb-boss-hp">HP: 600/600</div>
+          <div class="font-mono-tech text-xs text-amber-300" id="tb-boss-intent">Intent: Gluttonous Lunge</div>
+        </div>
+      </div>
+      <div id="tb-log" class="rounded-xl bg-black/50 border border-emerald-500/20 p-3 h-36 overflow-y-auto custom-scroll font-mono-tech text-xs text-emerald-100 space-y-1 mb-4"></div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <button onclick="tacticalAction('shotgun')" class="neon-btn rounded-xl py-2.5 px-3 text-xs font-bold">Desert Eagle Blast</button>
+        <button onclick="tacticalAction('slug')" class="neon-btn rounded-xl py-2.5 px-3 text-xs font-bold">Lawbreaker Slug</button>
+        <button onclick="tacticalAction('guard')" class="neon-btn rounded-xl py-2.5 px-3 text-xs font-bold">Iron Clavicle Guard</button>
+        <button onclick="tacticalAction('medkit')" class="neon-btn rounded-xl py-2.5 px-3 text-xs font-bold">Use Medkit</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- General Modal (Inventory / Skills / Quests / Story) -->
+  <div id="menu-modal" class="hidden fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass-panel rounded-2xl p-6 max-w-3xl w-full max-h-[85vh] flex flex-col">
+      <div class="flex items-center justify-between border-b border-emerald-500/30 pb-3 mb-4">
+        <div class="flex gap-2">
+          <button onclick="switchModalTab('inventory')" id="tab-inventory" class="neon-btn rounded-lg px-3 py-1.5 text-xs font-bold">Inventory</button>
+          <button onclick="switchModalTab('skills')" id="tab-skills" class="neon-btn rounded-lg px-3 py-1.5 text-xs font-bold">Skill Tree</button>
+          <button onclick="switchModalTab('quests')" id="tab-quests" class="neon-btn rounded-lg px-3 py-1.5 text-xs font-bold">Quests</button>
+          <button onclick="switchModalTab('story')" id="tab-story" class="neon-btn rounded-lg px-3 py-1.5 text-xs font-bold">Story & Moral</button>
+        </div>
+        <button onclick="closeModal()" class="neon-btn rounded-lg px-3 py-1.5 text-xs font-bold">Close</button>
+      </div>
+      <div id="menu-body" class="overflow-y-auto custom-scroll pr-1 flex-1 text-sm"></div>
+    </div>
+  </div>
+
+  <!-- Title & Story Intro Modal -->
+  <div id="title-modal" class="fixed inset-0 z-50 bg-[#040908]/95 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+    <div class="glass-panel rounded-3xl max-w-4xl w-full p-6 sm:p-8 border-emerald-400/50 my-auto">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <span class="px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 text-xs font-mono-tech uppercase tracking-widest">
+          March 2, 2017 · Chapter 4 · By Constentius Lidyaci
+        </span>
+        <span class="text-xs font-mono-tech text-emerald-400/80">3D Action-RPG Engine</span>
+      </div>
+      <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-white mb-2">
+        A Barn For <span class="text-emerald-400">Barney’s Gluttony</span>
+      </h1>
+      <p class="text-sm text-emerald-200/80 mb-5">
+        Enforce the Barn Law as <strong class="text-white">Commander Largov</strong>, confront <strong class="text-red-300">Katty Kats’s</strong> disobedience, and stop Barney’s gluttony with your Desert Eagle Shotgun.
+      </p>
+
+      <!-- Full Story Scroll -->
+      <div class="rounded-2xl bg-black/50 border border-emerald-500/25 p-4 sm:p-5 max-h-56 overflow-y-auto custom-scroll text-xs sm:text-sm text-emerald-50/90 space-y-3 leading-relaxed mb-6">
+        <p>Once upon a time there was a story in a single barn there was lived an eating person he’s the one and fond of eating fleshly foods which is bad and without limits too much and that killing eater/laceter is Barney the dinosaur that it seems it hides itself for it only does not exist to see public in other people barney wake on his way to privacy so he can eat fleshly people when few enter barn…..</p>
+        <p>One day ago there's a commander for limitation in a barn named Largov his nickname signifies also Lar means don’t go with a barn because Barney deserves gluttony that’s bad in eating too much then gov serves government provide justices to make people safe then when if it is combined Lar is don’t go with barn for the eating Barney and gov to be safe no lacerations or cut off body person of people when their harassed because of eating by Barney……</p>
+        <p>A few minutes ago the next person disobey a law named Katty Kats with his named signifies courage to enter Barn to Barney. One day caught the victim which is Katty Kats… Because according to Largov said it’s not safe there then Katty Kats judge him he enter for it later. Barney is too fast lacerate Katty Kats body into pieces he said wow it’s delicious, when Largov saw Katty Kats. Largov cry Largov has dessert eagle shot gun and killed Barney the Dinosaur for his gluttony…. Katty Kats is dead because all of his blood spreads because some of his body is lacerate/cut into pieces……. It’s awful to disobey…….</p>
+        <p class="text-emerald-300 font-semibold border-t border-emerald-500/25 pt-2.5">
+          Moral lesson: Don’t pretend to enter if its unnecessary or else the life you would know disobey is the cause death this is like also a summary according to Katty Kats he disobey law for Largov Katty Kats is more of cowardice and also ignorance he can’t accept is through conscience of life he just only investigate so Katty Kats eaten by Barney for false promises of Largov…… So this study is about life understanding by law if we use it its a key to live well.
+        </p>
+      </div>
+
+      <!-- Class Selection -->
+      <div class="mb-6">
+        <div class="text-xs font-bold uppercase tracking-wider text-emerald-400 mb-2">Choose Commander Largov’s Class</div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <button type="button" data-class="Barn Warden" onclick="selectClass('Barn Warden', this)" class="class-card neon-btn rounded-2xl p-3.5 text-left ring-2 ring-emerald-400">
+            <div class="font-bold text-white text-sm">Barn Warden</div>
+            <div class="text-xs text-emerald-200/80 mt-1">Balanced HP (130), Lawkeeper Armor, +15% Shotgun Pellets.</div>
+          </button>
+          <button type="button" data-class="Marksman" onclick="selectClass('Marksman', this)" class="class-card neon-btn rounded-2xl p-3.5 text-left">
+            <div class="font-bold text-white text-sm">Marksman</div>
+            <div class="text-xs text-emerald-200/80 mt-1">High Crit & Reload Speed, +25% Desert Eagle Damage.</div>
+          </button>
+          <button type="button" data-class="Vanguard" onclick="selectClass('Vanguard', this)" class="class-card neon-btn rounded-2xl p-3.5 text-left">
+            <div class="font-bold text-white text-sm">Vanguard</div>
+            <div class="text-xs text-emerald-200/80 mt-1">Heavy HP (160), Iron Clavicle Guard, Fast Stamina Regen.</div>
+          </button>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="text-xs text-emerald-300/80">
+          Includes articulated 8-part rigs for Largov &amp; Barney · Action + Turn-Based Combat · Save/Load
+        </div>
+        <div class="flex gap-2">
+          <button onclick="loadGame(true)" class="neon-btn rounded-xl px-4 py-3 text-sm font-bold">Continue Save</button>
+          <button onclick="startGame()" class="neon-btn glow-emerald rounded-xl px-6 py-3 text-sm font-extrabold bg-emerald-500/35">Enter the Barn Grounds</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. RIG ANATOMY EXPLANATIONS (8 Required Parts)
+    // =========================================================================
+    const RIG_ANATOMY = [
+      {
+        part: 'Head, Cranium & Facial Rig',
+        bones: 'Head, Jaw, LeftEye, RightEye',
+        desc: 'Separate Jaw bone for roars/dialogue, 52-blendshape-inspired lip-sync & emotion weights, and Subsurface Scattering (SSS) tinting on nose/ears so light transmits through skin.'
+      },
+      {
+        part: 'Neck & Clavicles',
+        bones: 'Neck, LeftShoulder, RightShoulder',
+        desc: 'Clavicle Auto-Lift raises the shoulder girdle naturally when Commander Largov aims the Desert Eagle Shotgun or Barney lunges.'
+      },
+      {
+        part: 'Thorax, Ribcage & Abdomen',
+        bones: 'Chest, UpperChest, Spine',
+        desc: 'Bend and twist split across three spine segments for organic breathing idle, recoil lean, and laceration telegraphing.'
+      },
+      {
+        part: 'Pelvis / Hips',
+        bones: 'Hips (Root Bone)',
+        desc: 'Primary humanoid root bone anchoring Center of Mass, Root Motion, and ragdoll-style collapse transitions.'
+      },
+      {
+        part: 'Arms + Twist Bones',
+        bones: 'UpperArm, LowerArm + UpperArmTwist, ForearmTwist',
+        desc: 'Prevents the "candy wrapper" twisting artifact when wrists rotate to chamber shells or brace against recoil.'
+      },
+      {
+        part: 'Hands & 15 Phalanges',
+        bones: 'Hand + 3 phalange segments per finger',
+        desc: 'Supports realistic weapon grip, barn door/sign interaction, and VR-ready hand tracking poses.'
+      },
+      {
+        part: 'Thighs, Knees & Shins',
+        bones: 'UpperLeg, LowerLeg + Knee Pole Vectors',
+        desc: 'Hinge joint limits and pole vectors prevent knee inversion during sprints, jumps, and ragdoll falls.'
+      },
+      {
+        part: 'Ankles, Feet & Toes',
+        bones: 'Foot, Toes + Foot IK Ground Raycast',
+        desc: 'Ground raycast grounding aligns feet to uneven farm terrain and triggers surface-specific footstep SFX.'
+      }
+    ];
+
+    // =========================================================================
+    // 2. WEB AUDIO SYNTHESIZER (Zero external sound URLs)
+    // =========================================================================
+    const AudioEngine = (() => {
+      let ctx = null;
+      function ensure() {
+        if (!ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) ctx = new AC();
+        }
+        if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+        return ctx;
+      }
+      function shotgun() {
+        const c = ensure();
+        if (!c) return;
+        const now = c.currentTime;
+        // Noise burst
+        const len = Math.floor(c.sampleRate * 0.28);
+        const buf = c.createBuffer(1, len, c.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (c.sampleRate * 0.06));
+        const noise = c.createBufferSource();
+        noise.buffer = buf;
+        const filter = c.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(2400, now);
+        filter.frequency.exponentialRampToValueAtTime(240, now + 0.25);
+        const gain = c.createGain();
+        gain.gain.setValueAtTime(0.45, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+        noise.connect(filter).connect(gain).connect(c.destination);
+        noise.start(now);
+
+        // Sub punch
+        const osc = c.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(135, now);
+        osc.frequency.exponentialRampToValueAtTime(32, now + 0.16);
+        const oGain = c.createGain();
+        oGain.gain.setValueAtTime(0.4, now);
+        oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        osc.connect(oGain).connect(c.destination);
+        osc.start(now);
+        osc.stop(now + 0.19);
+      }
+      function roar() {
+        const c = ensure();
+        if (!c) return;
+        const now = c.currentTime;
+        const osc = c.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(115, now);
+        osc.frequency.linearRampToValueAtTime(62, now + 0.55);
+        const filter = c.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = 420;
+        const g = c.createGain();
+        g.gain.setValueAtTime(0.22, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+        osc.connect(filter).connect(g).connect(c.destination);
+        osc.start(now);
+        osc.stop(now + 0.62);
+      }
+      function step(onWood = false) {
+        const c = ensure();
+        if (!c) return;
+        const now = c.currentTime;
+        const osc = c.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(onWood ? 190 : 110, now);
+        osc.frequency.exponentialRampToValueAtTime(45, now + 0.06);
+        const g = c.createGain();
+        g.gain.setValueAtTime(0.06, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+        osc.connect(g).connect(c.destination);
+        osc.start(now);
+        osc.stop(now + 0.08);
+      }
+      function chime() {
+        const c = ensure();
+        if (!c) return;
+        const now = c.currentTime;
+        [523.25, 659.25, 783.99].forEach((freq, idx) => {
+          const osc = c.createOscillator();
+          osc.type = 'triangle';
+          osc.frequency.value = freq;
+          const g = c.createGain();
+          g.gain.setValueAtTime(0.08, now + idx * 0.07);
+          g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.07 + 0.25);
+          osc.connect(g).connect(c.destination);
+          osc.start(now + idx * 0.07);
+          osc.stop(now + idx * 0.07 + 0.26);
+        });
+      }
+      return { shotgun, roar, step, chime };
+    })();
+
+    // =========================================================================
+    // 3. GAME STATE, CLASSES, QUESTS, INVENTORY & SKILLS
+    // =========================================================================
+    const CLASS_CONFIG = {
+      'Barn Warden': { maxHp: 130, maxStamina: 110, dmgMult: 1.15, reloadSpeed: 1.0, crit: 0.12 },
+      'Marksman':    { maxHp: 110, maxStamina: 115, dmgMult: 1.35, reloadSpeed: 1.3, crit: 0.26 },
+      'Vanguard':    { maxHp: 160, maxStamina: 130, dmgMult: 1.05, reloadSpeed: 0.95, crit: 0.10 }
+    };
+
+    const state = {
+      started: false,
+      paused: false,
+      cameraMode: 'third', // 'third' | 'first'
+      tacticalMode: false,
+      selectedClass: 'Barn Warden',
+      rigTarget: 'largov',
+      player: {
+        level: 1,
+        xp: 0,
+        xpToNext: 100,
+        gold: 150,
+        skillPoints: 1,
+        hp: 130,
+        maxHp: 130,
+        stamina: 110,
+        maxStamina: 110,
+        ammo: 6,
+        magSize: 6,
+        reserveAmmo: 36,
+        reloading: false,
+        reloadTimer: 0,
+        fireCooldown: 0,
+        invuln: 0,
+        stepTimer: 0,
+        yaw: 0,
+        pitch: 0.12,
+        velY: 0,
+        grounded: true,
+        equippedWeapon: 'Desert Eagle Shotgun',
+        equippedArmor: 'Lawkeeper Coat'
+      },
+      skills: {
+        offense: 0, // Scattershot / Crit
+        defense: 0, // Iron Clavicle / HP
+        mobility: 0 // Foot IK Sprint / Reflex
+      },
+      inventory: [
+        { id: 'deagle_sg', name: 'Desert Eagle Shotgun', type: 'weapon', power: 34, qty: 1, desc: 'Heavy law-enforcement scattergun with 6-shell chamber.' },
+        { id: 'law_coat', name: 'Lawkeeper Coat', type: 'armor', power: 12, qty: 1, desc: 'Reinforced government coat reducing laceration damage.' },
+        { id: 'medkit', name: 'Field Medkit', type: 'consumable', power: 55, qty: 3, desc: 'Restores 55 HP immediately.' },
+        { id: 'shells', name: '12-Gauge Shells', type: 'ammo', power: 18, qty: 2, desc: 'Adds 18 reserve shells.' }
+      ],
+      quests: [
+        { id: 'main_law', title: 'Main: Enforce the Barn Law', desc: 'Speak with Katty Kats, warn her of Barney, and defeat Barney the Dinosaur.', progress: 0, target: 1, done: false, rewardXp: 180, rewardGold: 250 },
+        { id: 'side_patrol', title: 'Side: Perimeter Patrol', desc: 'Eliminate 3 Barn Stalker minions around the grounds.', progress: 0, target: 3, done: false, rewardXp: 90, rewardGold: 120 },
+        { id: 'side_clerk', title: 'Side: Government Notice', desc: 'Report to the Town Clerk at the gate.', progress: 0, target: 1, done: false, rewardXp: 60, rewardGold: 80 }
+      ],
+      kattyState: 'warning', // 'warning' | 'disobeyed' | 'lacerated'
+      kattyTimer: 0,
+      boss: {
+        name: 'Barney the Dinosaur',
+        hp: 600,
+        maxHp: 600,
+        phase: 1,
+        alive: true,
+        state: 'patrol', // 'patrol' | 'charge' | 'lunge' | 'dead'
+        attackCooldown: 1.5,
+        chargeDir: new THREE.Vector3(),
+        chargeTimer: 0
+      },
+      tactical: {
+        turn: 'player',
+        guarding: false,
+        bossIntent: 'Gluttonous Lunge',
+        log: ['Tactical Clash initialized. Enforce the Barn Law!']
+      },
+      stats: { minionsKilled: 0, bossKills: 0 }
+    };
+
+    // =========================================================================
+    // 4. UI HELPERS & TOASTS
+    // =========================================================================
+    function showToast(msg, tone = 'emerald') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const border = tone === 'red' ? 'border-red-400/70 text-red-100' : tone === 'amber' ? 'border-amber-400/70 text-amber-100' : 'border-emerald-400/70 text-emerald-50';
+      el.className = `glass-panel rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold border ${border} transition-all duration-300`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(-8px)';
+        setTimeout(() => el.remove(), 320);
+      }, 2800);
+    }
+
+    function selectClass(className, btn) {
+      state.selectedClass = className;
+      document.querySelectorAll('.class-card').forEach(b => b.classList.remove('ring-2', 'ring-emerald-400'));
+      if (btn) btn.classList.add('ring-2', 'ring-emerald-400');
+      const cfg = CLASS_CONFIG[className];
+      state.player.maxHp = cfg.maxHp;
+      state.player.hp = cfg.maxHp;
+      state.player.maxStamina = cfg.maxStamina;
+      state.player.stamina = cfg.maxStamina;
+    }
+
+    function startGame() {
+      const cfg = CLASS_CONFIG[state.selectedClass];
+      state.player.maxHp = cfg.maxHp + state.skills.defense * 20;
+      state.player.hp = Math.min(state.player.hp, state.player.maxHp);
+      state.player.maxStamina = cfg.maxStamina + state.skills.mobility * 15;
+      state.player.stamina = state.player.maxStamina;
+      state.started = true;
+      document.getElementById('title-modal').classList.add('hidden');
+      document.getElementById('hud-top').classList.remove('hidden');
+      document.getElementById('hud-bottom').classList.remove('hidden');
+      document.getElementById('crosshair').classList.remove('hidden');
+      AudioEngine.chime();
+      showToast(`Commander Largov (${state.selectedClass}) deployed. Warn Katty Kats!`, 'emerald');
+      updateHUD();
+    }
+
+    function toggleCameraMode() {
+      state.cameraMode = state.cameraMode === 'third' ? 'first' : 'third';
+      document.getElementById('hud-cam').textContent = state.cameraMode === 'third' ? '3rd' : '1st';
+      showToast(`Camera switched to ${state.cameraMode === 'third' ? 'Third-Person' : 'First-Person'} view.`);
+    }
+
+    function toggleRigDrawer() {
+      const drawer = document.getElementById('rig-drawer');
+      drawer.classList.toggle('hidden');
+      renderRigDrawer();
+    }
+
+    function setRigTarget(target) {
+      state.rigTarget = target;
+      renderRigDrawer();
+    }
+
+    function renderRigDrawer() {
+      const list = document.getElementById('rig-parts-list');
+      const header = state.rigTarget === 'largov'
+        ? 'Commander Largov (Heroic Lawkeeper Rig)'
+        : 'Barney the Dinosaur (Gluttony Boss Rig)';
+      list.innerHTML = `<div class="rounded-xl bg-emerald-950/50 border border-emerald-500/30 p-2.5 text-emerald-300 font-bold">${header}</div>` +
+        RIG_ANATOMY.map((r, i) => `
+          <div class="rounded-xl bg-black/45 border border-emerald-500/20 p-3">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-white">${i + 1}. ${r.part}</span>
+            </div>
+            <div class="font-mono-tech text-[10px] text-emerald-400 mt-0.5">${r.bones}</div>
+            <p class="text-[11px] text-emerald-100/80 mt-1 leading-relaxed">${r.desc}</p>
+          </div>
+        `).join('');
+    }
+
+    // =========================================================================
+    // 5. THREE.JS 3D WORLD & ARTICULATED RIGS
+    // =========================================================================
+    const canvas = document.getElementById('game-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x071310);
+    scene.fog = new THREE.FogExp2(0x091a15, 0.015);
+
+    const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.1, 260);
+
+    // Procedural Lighting
+    const hemiLight = new THREE.HemisphereLight(0x7ef9cc, 0x10241d, 0.85);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xd1fae5, 1.35);
+    dirLight.position.set(28, 42, 22);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(2048, 2048);
+    dirLight.shadow.camera.near = 5;
+    dirLight.shadow.camera.far = 130;
+    const d = 52;
+    dirLight.shadow.camera.left = -d;
+    dirLight.shadow.camera.right = d;
+    dirLight.shadow.camera.top = d;
+    dirLight.shadow.camera.bottom = -d;
+    scene.add(dirLight);
+
+    const barnGlow = new THREE.PointLight(0xef4444, 2.2, 24);
+    barnGlow.position.set(0, 5.5, -24);
+    scene.add(barnGlow);
+
+    // Ground & Terrain Height Function (Foot IK Ground Raycast approximation)
+    function getGroundHeight(x, z) {
+      const distFromCenter = Math.hypot(x, z);
+      if (distFromCenter < 14) return 0;
+      return Math.sin(x * 0.09) * Math.cos(z * 0.09) * 0.65 + Math.sin(x * 0.04 + z * 0.03) * 0.4;
+    }
+
+    const groundGeo = new THREE.PlaneGeometry(220, 220, 88, 88);
+    groundGeo.rotateX(-Math.PI / 2);
+    const posAttr = groundGeo.attributes.position;
+    for (let i = 0; i < posAttr.count; i++) {
+      const x = posAttr.getX(i);
+      const z = posAttr.getZ(i);
+      posAttr.setY(i, getGroundHeight(x, z));
+    }
+    groundGeo.computeVertexNormals();
+    const groundMat = new THREE.MeshStandardMaterial({
+      color: 0x0f2922,
+      roughness: 0.92,
+      metalness: 0.08
+    });
+    const groundMesh = new THREE.Mesh(groundGeo, groundMat);
+    groundMesh.receiveShadow = true;
+    scene.add(groundMesh);
+
+    // Atmospheric 3D Barn
+    const barnGroup = new THREE.Group();
+    barnGroup.position.set(0, 0, -26);
+    scene.add(barnGroup);
+
+    const barnWallMat = new THREE.MeshStandardMaterial({ color: 0x5c1919, roughness: 0.85 });
+    const barnTrimMat = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.5, metalness: 0.25 });
+    const barnBody = new THREE.Mesh(new THREE.BoxGeometry(20, 10, 16), barnWallMat);
+    barnBody.position.y = 5;
+    barnBody.castShadow = true;
+    barnBody.receiveShadow = true;
+    barnGroup.add(barnBody);
+
+    const roofGeo = new THREE.ConeGeometry(15.5, 7, 4);
+    roofGeo.rotateY(Math.PI / 4);
+    const roofMesh = new THREE.Mesh(roofGeo, new THREE.MeshStandardMaterial({ color: 0x142622, roughness: 0.7 }));
+    roofMesh.position.y = 13.5;
+    roofMesh.scale.set(1.08, 1, 0.85);
+    roofMesh.castShadow = true;
+    barnGroup.add(roofMesh);
+
+    // Glowing Law Warning Arch
+    const archBar = new THREE.Mesh(new THREE.BoxGeometry(8.5, 0.6, 0.8), barnTrimMat);
+    archBar.position.set(0, 6.2, 8.1);
+    barnGroup.add(archBar);
+
+    // Perimeter Fences & Trees
+    const fenceMat = new THREE.MeshStandardMaterial({ color: 0x2a3b34, roughness: 0.9 });
+    for (let i = -42; i <= 42; i += 6) {
+      if (Math.abs(i) < 7) continue;
+      const postN = new THREE.Mesh(new THREE.BoxGeometry(0.4, 2.2, 0.4), fenceMat);
+      postN.position.set(i, 1.1, 40);
+      postN.castShadow = true;
+      scene.add(postN);
+
+      const postS = postN.clone();
+      postS.position.z = -40;
+      scene.add(postS);
+    }
+
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x2b1d16, roughness: 0.95 });
+    const foliageMat = new THREE.MeshStandardMaterial({ color: 0x0b4f3c, roughness: 0.8 });
+    const treeCoords = [
+      [-28, -12], [-32, 10], [-22, 26], [26, -15], [33, 8], [24, 28], [-16, -34], [18, -33]
+    ];
+    treeCoords.forEach(([tx, tz]) => {
+      const tg = new THREE.Group();
+      const ty = getGroundHeight(tx, tz);
+      tg.position.set(tx, ty, tz);
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.65, 4.5, 7), trunkMat);
+      trunk.position.y = 2.25;
+      trunk.castShadow = true;
+      const crown = new THREE.Mesh(new THREE.ConeGeometry(3.2, 7.5, 7), foliageMat);
+      crown.position.y = 7.2;
+      crown.castShadow = true;
+      tg.add(trunk, crown);
+      scene.add(tg);
+    });
+
+    // Articulated Character Rig Builder (implements all 8 anatomical layers)
+    function createArticulatedRig(opts) {
+      const root = new THREE.Group();
+
+      // 4. Pelvis / Hips (Root bone)
+      const hips = new THREE.Group();
+      hips.position.y = opts.hipHeight || 1.05;
+      root.add(hips);
+
+      const pelvisMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(opts.hipW || 0.46, 0.22, opts.hipD || 0.28),
+        opts.armorMat
+      );
+      pelvisMesh.castShadow = true;
+      hips.add(pelvisMesh);
+
+      // 3. Thorax, Ribcage & Abdomen (Spine -> Chest -> UpperChest)
+      const spine = new THREE.Group();
+      spine.position.y = 0.14;
+      hips.add(spine);
+
+      const chest = new THREE.Group();
+      chest.position.y = 0.22;
+      spine.add(chest);
+
+      const upperChest = new THREE.Group();
+      upperChest.position.y = 0.22;
+      chest.add(upperChest);
+
+      const torsoMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(opts.chestW || 0.56, 0.58, opts.chestD || 0.34),
+        opts.armorMat
+      );
+      torsoMesh.position.y = 0.12;
+      torsoMesh.castShadow = true;
+      upperChest.add(torsoMesh);
+
+      // 2. Neck & Clavicles (Auto-Lift)
+      const neck = new THREE.Group();
+      neck.position.set(0, 0.44, 0.04);
+      upperChest.add(neck);
+
+      const leftClavicle = new THREE.Group();
+      leftClavicle.position.set(-0.26, 0.36, 0);
+      upperChest.add(leftClavicle);
+
+      const rightClavicle = new THREE.Group();
+      rightClavicle.position.set(0.26, 0.36, 0);
+      upperChest.add(rightClavicle);
+
+      // 1. Head, Cranium & Facial Rig (Jaw, LeftEye, RightEye, SSS accent)
+      const head = new THREE.Group();
+      head.position.set(0, 0.16, 0.05);
+      neck.add(head);
+
+      const cranium = new THREE.Mesh(
+        new THREE.BoxGeometry(opts.headW || 0.34, opts.headH || 0.36, opts.headD || 0.36),
+        opts.skinMat
+      );
+      cranium.position.set(0, 0.16, opts.headZ || 0);
+      cranium.castShadow = true;
+      head.add(cranium);
+
+      const jaw = new THREE.Group();
+      jaw.position.set(0, 0.04, opts.headZ || 0.04);
+      head.add(jaw);
+      const jawMesh = new THREE.Mesh(
+        new THREE.BoxGeometry((opts.headW || 0.34) * 0.78, 0.12, (opts.headD || 0.36) * 0.85),
+        opts.sssMat
+      );
+      jawMesh.position.set(0, -0.04, 0.04);
+      jaw.add(jawMesh);
+
+      const eyeMat = new THREE.MeshStandardMaterial({ color: opts.eyeColor || 0x34d399, emissive: opts.eyeColor || 0x10b981, emissiveIntensity: 0.9 });
+      const leftEye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), eyeMat);
+      leftEye.position.set(-0.09, 0.2, (opts.headD || 0.36) * 0.5 + (opts.headZ || 0));
+      const rightEye = leftEye.clone();
+      rightEye.position.x = 0.09;
+      head.add(leftEye, rightEye);
+
+      // 5 & 6. Arms + Twist Bones + Hands & Phalanges
+      function buildArm(side) {
+        const sign = side === 'L' ? -1 : 1;
+        const clavicle = side === 'L' ? leftClavicle : rightClavicle;
+        const upperArm = new THREE.Group();
+        upperArm.position.set(sign * 0.12, 0, 0);
+        clavicle.add(upperArm);
+
+        const upperTwist = new THREE.Group();
+        upperArm.add(upperTwist);
+        const upperMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.075, 0.36, 8), opts.armorMat);
+        upperMesh.position.y = -0.18;
+        upperMesh.castShadow = true;
+        upperTwist.add(upperMesh);
+
+        const lowerArm = new THREE.Group();
+        lowerArm.position.y = -0.36;
+        upperTwist.add(lowerArm);
+
+        const forearmTwist = new THREE.Group();
+        lowerArm.add(forearmTwist);
+        const lowerMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, 0.34, 8), opts.skinMat);
+        lowerMesh.position.y = -0.17;
+        lowerMesh.castShadow = true;
+        forearmTwist.add(lowerMesh);
+
+        const hand = new THREE.Group();
+        hand.position.y = -0.35;
+        forearmTwist.add(hand);
+        const palm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 0.08), opts.sssMat);
+        hand.add(palm);
+
+        // 3 phalanges hint
+        for (let f = -1; f <= 1; f++) {
+          const finger = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.09, 0.024), opts.skinMat);
+          finger.position.set(f * 0.032, -0.08, 0.02);
+          hand.add(finger);
+        }
+        return { clavicle, upperArm, upperTwist, lowerArm, forearmTwist, hand };
+      }
+
+      const armL = buildArm('L');
+      const armR = buildArm('R');
+
+      // 7 & 8. Legs (Thigh, Knee, Shin, Foot, Toes)
+      function buildLeg(side) {
+        const sign = side === 'L' ? -1 : 1;
+        const hipJoint = new THREE.Group();
+        hipJoint.position.set(sign * (opts.hipW ? opts.hipW * 0.32 : 0.15), -0.08, 0);
+        hips.add(hipJoint);
+
+        const thighMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.46, 8), opts.armorMat);
+        thighMesh.position.y = -0.23;
+        thighMesh.castShadow = true;
+        hipJoint.add(thighMesh);
+
+        const knee = new THREE.Group();
+        knee.position.y = -0.46;
+        hipJoint.add(knee);
+
+        const shinMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.07, 0.44, 8), opts.skinMat);
+        shinMesh.position.y = -0.22;
+        shinMesh.castShadow = true;
+        knee.add(shinMesh);
+
+        const foot = new THREE.Group();
+        foot.position.y = -0.44;
+        knee.add(foot);
+        const footMesh = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.28), opts.armorMat);
+        footMesh.position.set(0, -0.04, 0.06);
+        foot.add(footMesh);
+
+        const toes = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.06, 0.1), opts.sssMat);
+        toes.position.set(0, -0.055, 0.22);
+        foot.add(toes);
+
+        return { hipJoint, knee, foot };
+      }
+
+      const legL = buildLeg('L');
+      const legR = buildLeg('R');
+
+      return { root, hips, spine, chest, upperChest, neck, head, jaw, armL, armR, legL, legR };
+    }
+
+    // Protagonist: Commander Largov
+    const largovRig = createArticulatedRig({
+      hipHeight: 1.05,
+      armorMat: new THREE.MeshStandardMaterial({ color: 0x065f46, roughness: 0.45, metalness: 0.35 }),
+      skinMat: new THREE.MeshStandardMaterial({ color: 0xd6a582, roughness: 0.65 }),
+      sssMat: new THREE.MeshStandardMaterial({ color: 0xf2b896, emissive: 0x3b120c, emissiveIntensity: 0.25 }),
+      eyeColor: 0x34d399
+    });
+    largovRig.root.position.set(0, 0, 14);
+    scene.add(largovRig.root);
+
+    // Desert Eagle Shotgun attached to Largov's right hand
+    const shotgunGroup = new THREE.Group();
+    const sgBody = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.72), new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.85, roughness: 0.25 }));
+    sgBody.position.set(0, -0.02, 0.28);
+    const muzzleFlash = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.48, 6), new THREE.MeshBasicMaterial({ color: 0x6ee7b7, transparent: true, opacity: 0 }));
+    muzzleFlash.rotation.x = Math.PI / 2;
+    muzzleFlash.position.set(0, 0.02, 0.76);
+    shotgunGroup.add(sgBody, muzzleFlash);
+    largovRig.armR.hand.add(shotgunGroup);
+
+    // Antagonist: Barney the Dinosaur (Gluttony Boss)
+    const barneyRig = createArticulatedRig({
+      hipHeight: 2.35,
+      hipW: 1.35,
+      hipD: 1.05,
+      chestW: 1.65,
+      chestD: 1.25,
+      headW: 0.92,
+      headH: 0.85,
+      headD: 1.15,
+      headZ: 0.38,
+      armorMat: new THREE.MeshStandardMaterial({ color: 0x6d28d9, roughness: 0.65, metalness: 0.15 }),
+      skinMat: new THREE.MeshStandardMaterial({ color: 0x7c3aed, roughness: 0.7 }),
+      sssMat: new THREE.MeshStandardMaterial({ color: 0xa78bfa, emissive: 0x4c1d95, emissiveIntensity: 0.3 }),
+      eyeColor: 0xef4444
+    });
+    barneyRig.root.scale.setScalar(1.45);
+    barneyRig.root.position.set(0, 0, -20);
+    scene.add(barneyRig.root);
+
+    // NPC: Katty Kats
+    const kattyRig = createArticulatedRig({
+      hipHeight: 0.98,
+      armorMat: new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.6 }),
+      skinMat: new THREE.MeshStandardMaterial({ color: 0xf3c6a5, roughness: 0.65 }),
+      sssMat: new THREE.MeshStandardMaterial({ color: 0xfcd5b5, emissive: 0x451a03, emissiveIntensity: 0.2 }),
+      eyeColor: 0xfbbf24
+    });
+    kattyRig.root.position.set(6.5, 0, -10);
+    scene.add(kattyRig.root);
+
+    // NPC: Town Clerk
+    const clerkMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 0.55, 1.85, 10),
+      new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.6 })
+    );
+    clerkMesh.position.set(-11, 0.92, 16);
+    clerkMesh.castShadow = true;
+    scene.add(clerkMesh);
+
+    // Barn Stalker Minions
+    const minions = [];
+    const minionGeo = new THREE.OctahedronGeometry(0.95, 1);
+    const minionMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, emissive: 0x450a0a, emissiveIntensity: 0.6, roughness: 0.5 });
+    [[-18, -4], [19, -8], [12, 14]].forEach(([mx, mz]) => {
+      const m = new THREE.Mesh(minionGeo, minionMat);
+      m.position.set(mx, 1.2, mz);
+      m.castShadow = true;
+      m.userData = { hp: 70, alive: true, home: new THREE.Vector3(mx, 1.2, mz) };
+      scene.add(m);
+      minions.push(m);
+    });
+
+    // Projectile Tracers
+    const tracers = [];
+    function spawnTracer(start, end) {
+      const geo = new THREE.BufferGeometry().setFromPoints([start, end]);
+      const mat = new THREE.LineBasicMaterial({ color: 0x34d399, transparent: true, opacity: 1 });
+      const line = new THREE.Line(geo, mat);
+      line.userData = { life: 0.14 };
+      scene.add(line);
+      tracers.push(line);
+    }
+
+    // =========================================================================
+    // 6. INPUT & CAMERA CONTROLS
+    // =========================================================================
+    const keys = {};
+    let isDragging = false;
+    let lastMouseX = 0;
+    let lastMouseY = 0;
+    let recoilKick = 0;
+    let muzzleTimer = 0;
+
+    window.addEventListener('keydown', (e) => {
+      keys[e.code] = true;
+      if (!state.started) return;
+      if (e.code === 'KeyV') toggleCameraMode();
+      if (e.code === 'KeyR') reloadWeapon();
+      if (e.code === 'KeyE') handleInteract();
+      if (e.code === 'KeyI') openModal('inventory');
+      if (e.code === 'KeyK') openModal('skills');
+      if (e.code === 'Escape') {
+        closeDialogue();
+        closeModal();
+      }
+    });
+    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+    canvas.addEventListener('mousedown', (e) => {
+      if (!state.started || state.tacticalMode) return;
+      if (document.pointerLockElement !== canvas && canvas.requestPointerLock) {
+        try { canvas.requestPointerLock(); } catch (_) {}
+      }
+      isDragging = true;
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+      if (e.button === 0) fireShotgun();
+    });
+    window.addEventListener('mouseup', () => { isDragging = false; });
+    window.addEventListener('mousemove', (e) => {
+      if (!state.started || state.tacticalMode) return;
+      if (document.pointerLockElement === canvas) {
+        state.player.yaw -= e.movementX * 0.0024;
+        state.player.pitch = THREE.MathUtils.clamp(state.player.pitch - e.movementY * 0.0022, -0.65, 0.72);
+      } else if (isDragging) {
+        const dx = e.clientX - lastMouseX;
+        const dy = e.clientY - lastMouseY;
+        lastMouseX = e.clientX;
+        lastMouseY = e.clientY;
+        state.player.yaw -= dx * 0.005;
+        state.player.pitch = THREE.MathUtils.clamp(state.player.pitch - dy * 0.0045, -0.65, 0.72);
+      }
+    });
+
+    // =========================================================================
+    // 7. COMBAT, QUESTS & PROGRESSION
+    // =========================================================================
+    function getWeaponDamage() {
+      const cfg = CLASS_CONFIG[state.selectedClass];
+      const base = 36 + state.skills.offense * 9;
+      const crit = Math.random() < (cfg.crit + state.skills.offense * 0.05);
+      return { dmg: Math.round(base * cfg.dmgMult * (crit ? 1.75 : 1)), crit };
+    }
+
+    function fireShotgun() {
+      if (state.player.reloading || state.player.fireCooldown > 0) return;
+      if (state.player.ammo <= 0) {
+        reloadWeapon();
+        return;
+      }
+      state.player.ammo--;
+      state.player.fireCooldown = 0.55;
+      recoilKick = 0.35;
+      muzzleTimer = 0.08;
+      muzzleFlash.material.opacity = 0.95;
+      AudioEngine.shotgun();
+
+      // Clavicle auto-lift recoil
+      largovRig.armR.clavicle.rotation.x = -0.35;
+
+      const origin = new THREE.Vector3();
+      largovRig.root.getWorldPosition(origin);
+      origin.y += 1.5;
+
+      const dir = new THREE.Vector3(
+        -Math.sin(state.player.yaw) * Math.cos(state.player.pitch),
+        Math.sin(state.player.pitch),
+        -Math.cos(state.player.yaw) * Math.cos(state.player.pitch)
+      ).normalize();
+
+      const pellets = 5 + Math.floor(state.skills.offense / 2);
+      let hitAny = false;
+
+      for (let i = 0; i < pellets; i++) {
+        const spread = dir.clone().add(new THREE.Vector3(
+          (Math.random() - 0.5) * 0.11,
+          (Math.random() - 0.5) * 0.07,
+          (Math.random() - 0.5) * 0.11
+        )).normalize();
+
+        const end = origin.clone().addScaledVector(spread, 42);
+        spawnTracer(origin, end);
+
+        // Check Barney
+        if (state.boss.alive) {
+          const bPos = barneyRig.root.position.clone().add(new THREE.Vector3(0, 2.2, 0));
+          const toBoss = bPos.clone().sub(origin);
+          const proj = toBoss.dot(spread);
+          if (proj > 0 && proj < 42) {
+            const closest = origin.clone().addScaledVector(spread, proj);
+            if (closest.distanceTo(bPos) < 3.1) {
+              const { dmg, crit } = getWeaponDamage();
+              damageBoss(Math.round(dmg * 0.32), crit);
+              hitAny = true;
+            }
+          }
+        }
+
+        // Check Minions
+        minions.forEach(m => {
+          if (!m.userData.alive) return;
+          const toM = m.position.clone().sub(origin);
+          const proj = toM.dot(spread);
+          if (proj > 0 && proj < 42) {
+            const closest = origin.clone().addScaledVector(spread, proj);
+            if (closest.distanceTo(m.position) < 1.65) {
+              const { dmg } = getWeaponDamage();
+              m.userData.hp -= dmg * 0.42;
+              hitAny = true;
+              if (m.userData.hp <= 0) {
+                m.userData.alive = false;
+                m.visible = false;
+                state.stats.minionsKilled++;
+                grantXp(35, 25);
+                updateQuest('side_patrol', 1);
+                showToast('Barn Stalker neutralized!', 'emerald');
+              }
+            }
+          }
+        });
+      }
+
+      if (hitAny) {
+        const hm = document.getElementById('hitmarker');
+        hm.classList.add('active');
+        setTimeout(() => hm.classList.remove('active'), 140);
+      }
+      updateHUD();
+    }
+
+    function reloadWeapon() {
+      if (state.player.reloading || state.player.ammo === state.player.magSize || state.player.reserveAmmo <= 0) return;
+      state.player.reloading = true;
+      const speedMult = CLASS_CONFIG[state.selectedClass].reloadSpeed + state.skills.mobility * 0.08;
+      state.player.reloadTimer = 1.35 / speedMult;
+      showToast('Chambering 12-gauge shells...', 'amber');
+    }
+
+    function damageBoss(amount, crit = false) {
+      if (!state.boss.alive) return;
+      state.boss.hp = Math.max(0, state.boss.hp - amount);
+      barneyRig.jaw.rotation.x = 0.45;
+      if (state.boss.hp <= state.boss.maxHp * 0.5 && state.boss.phase === 1) {
+        state.boss.phase = 2;
+        AudioEngine.roar();
+        showToast('PHASE 2: Barney enters Frenzy Gluttony!', 'red');
+      }
+      if (crit && Math.random() < 0.25) {
+        showToast(`CRITICAL LAW SHOT: -${amount}`, 'emerald');
+      }
+      if (state.boss.hp <= 0) {
+        state.boss.alive = false;
+        state.boss.state = 'dead';
+        state.stats.bossKills++;
+        AudioEngine.roar();
+        grantXp(250, 350);
+        updateQuest('main_law', 1);
+        showToast('BARNEY THE DINOSAUR SLAIN! The Barn Law is restored.', 'emerald');
+      }
+      updateHUD();
+    }
+
+    function damagePlayer(amount) {
+      if (state.player.invuln > 0 || !state.started) return;
+      const armorReduction = state.skills.defense * 0.08 + 0.15;
+      const finalDmg = Math.max(4, Math.round(amount * (1 - Math.min(0.65, armorReduction))));
+      state.player.hp = Math.max(0, state.player.hp - finalDmg);
+      state.player.invuln = 0.65;
+      const vig = document.getElementById('damage-vignette');
+      vig.style.opacity = '1';
+      setTimeout(() => { vig.style.opacity = '0'; }, 280);
+      if (state.player.hp <= 0) {
+        state.player.hp = Math.round(state.player.maxHp * 0.6);
+        largovRig.root.position.set(0, 0, 16);
+        showToast('Commander Largov revived at the Perimeter Gate.', 'red');
+      }
+      updateHUD();
+    }
+
+    function grantXp(xp, gold) {
+      state.player.xp += xp;
+      state.player.gold += gold;
+      while (state.player.xp >= state.player.xpToNext) {
+        state.player.xp -= state.player.xpToNext;
+        state.player.level++;
+        state.player.xpToNext = Math.round(state.player.xpToNext * 1.35);
+        state.player.skillPoints++;
+        state.player.maxHp += 15;
+        state.player.hp = state.player.maxHp;
+        AudioEngine.chime();
+        showToast(`LEVEL UP! Commander Largov is now Lv.${state.player.level} (+1 Skill Point)`, 'emerald');
+      }
+      updateHUD();
+    }
+
+    function updateQuest(id, delta) {
+      const q = state.quests.find(item => item.id === id);
+      if (!q || q.done) return;
+      q.progress = Math.min(q.target, q.progress + delta);
+      if (q.progress >= q.target) {
+        q.done = true;
+        grantXp(q.rewardXp, q.rewardGold);
+        AudioEngine.chime();
+        showToast(`Quest Complete: ${q.title}!`, 'emerald');
+      }
+      updateHUD();
+    }
+
+    // =========================================================================
+    // 8. NPC INTERACTIONS & DIALOGUE
+    // =========================================================================
+    function handleInteract() {
+      const pPos = largovRig.root.position;
+      if (pPos.distanceTo(kattyRig.root.position) < 5.5) {
+        if (state.kattyState === 'warning') {
+          openDialogue('Katty Kats', 'Commander Largov! I heard Barney is hiding inside the barn. I’m going in to investigate anyway!', [
+            { label: 'Enforce the Barn Law (Stop her)', action: () => {
+              state.kattyState = 'disobeyed';
+              state.kattyTimer = 6.5;
+              closeDialogue();
+              showToast('Katty Kats ignored your warning and sprinted toward Barney!', 'amber');
+            }},
+            { label: 'Escort & Reward Info (+40 XP)', action: () => {
+              updateQuest('main_law', 0);
+              grantXp(40, 30);
+              closeDialogue();
+            }}
+          ]);
+        } else if (state.kattyState === 'lacerated') {
+          openDialogue('Katty Kats (Aftermath)', 'Moral lesson: Don’t pretend to enter if it’s unnecessary. Disobedience brought laceration. Finish Barney!', [
+            { label: 'Close', action: closeDialogue }
+          ]);
+        }
+        return;
+      }
+
+      if (pPos.distanceTo(clerkMesh.position) < 5.5) {
+        updateQuest('side_clerk', 1);
+        openDialogue('Town Clerk', 'Lar means don’t go with the barn; gov means government justice. Keep citizens safe from Barney’s gluttony.', [
+          { label: 'Accept Law Briefing', action: closeDialogue }
+        ]);
+      }
+    }
+
+    function openDialogue(speaker, text, choices) {
+      document.getElementById('dialogue-speaker').textContent = speaker;
+      document.getElementById('dialogue-text').textContent = text;
+      const box = document.getElementById('dialogue-choices');
+      box.innerHTML = '';
+      choices.forEach(c => {
+        const btn = document.createElement('button');
+        btn.className = 'neon-btn rounded-xl px-3.5 py-2 text-xs font-bold';
+        btn.textContent = c.label;
+        btn.onclick = c.action;
+        box.appendChild(btn);
+      });
+      document.getElementById('dialogue-modal').classList.remove('hidden');
+    }
+
+    function closeDialogue() {
+      document.getElementById('dialogue-modal').classList.add('hidden');
+    }
+
+    // =========================================================================
+    // 9. TURN-BASED TACTICAL CLASH MODE
+    // =========================================================================
+    function toggleTacticalMode() {
+      state.tacticalMode = !state.tacticalMode;
+      document.getElementById('tactical-modal').classList.toggle('hidden', !state.tacticalMode);
+      renderTactical();
+    }
+
+    function renderTactical() {
+      document.getElementById('tb-player-hp').textContent = `HP: ${state.player.hp}/${state.player.maxHp}`;
+      document.getElementById('tb-player-st').textContent = `Stamina: ${Math.round(state.player.stamina)}/${state.player.maxStamina}`;
+      document.getElementById('tb-boss-hp').textContent = `HP: ${state.boss.hp}/${state.boss.maxHp}`;
+      document.getElementById('tb-boss-intent').textContent = `Intent: ${state.tactical.bossIntent}`;
+      const logEl = document.getElementById('tb-log');
+      logEl.innerHTML = state.tactical.log.map(l => `<div>• ${l}</div>`).join('');
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function tacticalAction(action) {
+      if (!state.boss.alive) {
+        state.tactical.log.push('Barney is already defeated!');
+        renderTactical();
+        return;
+      }
+      state.tactical.guarding = false;
+      if (action === 'shotgun') {
+        const { dmg } = getWeaponDamage();
+        state.boss.hp = Math.max(0, state.boss.hp - dmg);
+        AudioEngine.shotgun();
+        state.tactical.log.push(`Largov blasts Barney with Desert Eagle Shotgun for ${dmg} DMG!`);
+      } else if (action === 'slug') {
+        if (state.player.stamina < 25) {
+          state.tactical.log.push('Not enough stamina for Lawbreaker Slug!');
+          return;
+        }
+        state.player.stamina -= 25;
+        const dmg = Math.round(78 + state.skills.offense * 14);
+        state.boss.hp = Math.max(0, state.boss.hp - dmg);
+        AudioEngine.shotgun();
+        state.tactical.log.push(`Lawbreaker Slug pierces Barney for ${dmg} DMG!`);
+      } else if (action === 'guard') {
+        state.tactical.guarding = true;
+        state.player.stamina = Math.min(state.player.maxStamina, state.player.stamina + 25);
+        state.tactical.log.push('Largov activates Iron Clavicle Guard.');
+      } else if (action === 'medkit') {
+        const med = state.inventory.find(i => i.id === 'medkit' && i.qty > 0);
+        if (med) {
+          med.qty--;
+          state.player.hp = Math.min(state.player.maxHp, state.player.hp + 55);
+          AudioEngine.chime();
+          state.tactical.log.push('Used Field Medkit (+55 HP).');
+        } else {
+          state.tactical.log.push('No Field Medkits left!');
+        }
+      }
+
+      if (state.boss.hp <= 0) {
+        state.boss.alive = false;
+        updateQuest('main_law', 1);
+        state.tactical.log.push('VICTORY! Barney the Dinosaur was killed for his gluttony.');
+        renderTactical();
+        updateHUD();
+        return;
+      }
+
+      // Boss turn
+      const bossDmg = Math.max(8, (state.tactical.bossIntent === 'Gluttonous Lunge' ? 34 : 24) - (state.tactical.guarding ? 18 : 0));
+      state.player.hp = Math.max(1, state.player.hp - bossDmg);
+      AudioEngine.roar();
+      state.tactical.log.push(`Barney executes ${state.tactical.bossIntent} for ${bossDmg} DMG!`);
+      state.tactical.bossIntent = Math.random() > 0.5 ? 'Gluttonous Lunge' : 'Laceration Swipe';
+      renderTactical();
+      updateHUD();
+    }
+
+    // =========================================================================
+    // 10. MODALS: INVENTORY, SKILL TREE, QUESTS, STORY
+    // =========================================================================
+    let activeTab = 'inventory';
+    function openModal(tab) {
+      activeTab = tab;
+      document.getElementById('menu-modal').classList.remove('hidden');
+      switchModalTab(tab);
+    }
+    function closeModal() {
+      document.getElementById('menu-modal').classList.add('hidden');
+    }
+    function switchModalTab(tab) {
+      activeTab = tab;
+      const body = document.getElementById('menu-body');
+      if (tab === 'inventory') {
+        body.innerHTML = `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">` + state.inventory.map((item, idx) => `
+          <div class="rounded-xl bg-black/45 border border-emerald-500/25 p-3.5 flex flex-col justify-between">
+            <div>
+              <div class="flex justify-between font-bold text-white"><span>${item.name}</span><span class="font-mono-tech text-emerald-400">x${item.qty}</span></div>
+              <div class="text-xs text-emerald-200/75 mt-1">${item.desc}</div>
+            </div>
+            <div class="mt-3 flex gap-2">
+              ${item.type === 'consumable' ? `<button onclick="useItem(${idx})" class="neon-btn rounded-lg px-3 py-1.5 text-xs font-bold">Use</button>` : ''}
+              ${item.type === 'ammo' ? `<button onclick="useItem(${idx})" class="neon-btn rounded-lg px-3 py-1.5 text-xs font-bold">Load Reserve</button>` : ''}
+              ${item.type === 'weapon' || item.type === 'armor' ? `<span class="text-xs font-mono-tech text-emerald-300">Equipped</span>` : ''}
+            </div>
+          </div>
+        `).join('') + `</div>`;
+      } else if (tab === 'skills') {
+        body.innerHTML = `
+          <div class="mb-3 text-xs font-mono-tech text-emerald-300">Available Skill Points: <strong class="text-white">${state.player.skillPoints}</strong></div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            ${[
+              ['offense', 'Offense: Scattershot', 'Increases Desert Eagle damage & crit chance.'],
+              ['defense', 'Defense: Iron Clavicle', 'Increases Max HP & reduces laceration damage.'],
+              ['mobility', 'Mobility: Foot IK Reflex', 'Increases sprint speed, stamina & reload speed.']
+            ].map(([key, title, desc]) => `
+              <div class="rounded-xl bg-black/45 border border-emerald-500/25 p-4 flex flex-col justify-between">
+                <div>
+                  <div class="font-bold text-white">${title}</div>
+                  <div class="text-xs text-emerald-200/75 mt-1">${desc}</div>
+                  <div class="font-mono-tech text-sm text-emerald-400 mt-2">Rank: ${state.skills[key]}/5</div>
+                </div>
+                <button onclick="upgradeSkill('${key}')" ${state.player.skillPoints <= 0 || state.skills[key] >= 5 ? 'disabled' : ''} class="neon-btn rounded-lg py-2 text-xs font-bold mt-3">Upgrade</button>
+              </div>
+            `).join('')}
+          </div>`;
+      } else if (tab === 'quests') {
+        body.innerHTML = state.quests.map(q => `
+          <div class="rounded-xl bg-black/45 border border-emerald-500/25 p-4 mb-3">
+            <div class="flex justify-between font-bold text-white"><span>${q.title}</span><span class="text-xs font-mono-tech ${q.done ? 'text-emerald-400' : 'text-amber-300'}">${q.done ? 'COMPLETED' : `${q.progress}/${q.target}`}</span></div>
+            <p class="text-xs text-emerald-100/80 mt-1">${q.desc}</p>
+            <div class="text-[11px] font-mono-tech text-emerald-300 mt-2">Reward: ${q.rewardXp} XP · ${q.rewardGold} G</div>
+          </div>
+        `).join('');
+      } else {
+        body.innerHTML = `
+          <h3 class="text-lg font-extrabold text-emerald-300 mb-2">A Barn For Barney’s Gluttony (March 2, 2017)</h3>
+          <p class="text-xs sm:text-sm text-emerald-50/90 leading-relaxed mb-3">By Constentius Lidyaci — Commander Largov enforces the Barn Law (Lar = don’t go with barn, gov = government justice) against Barney’s gluttony.</p>
+          <p class="text-xs sm:text-sm text-emerald-300 font-semibold">Moral Lesson: Don’t pretend to enter if it’s unnecessary; disobedience leads to destruction.</p>
+        `;
+      }
+    }
+
+    function useItem(idx) {
+      const item = state.inventory[idx];
+      if (!item || item.qty <= 0) return;
+      if (item.type === 'consumable') {
+        state.player.hp = Math.min(state.player.maxHp, state.player.hp + item.power);
+        item.qty--;
+        AudioEngine.chime();
+        showToast(`Restored ${item.power} HP.`);
+      } else if (item.type === 'ammo') {
+        state.player.reserveAmmo += item.power;
+        item.qty--;
+        AudioEngine.chime();
+        showToast(`Added ${item.power} reserve shells.`);
+      }
+      updateHUD();
+      switchModalTab('inventory');
+    }
+
+    function upgradeSkill(key) {
+      if (state.player.skillPoints <= 0 || state.skills[key] >= 5) return;
+      state.player.skillPoints--;
+      state.skills[key]++;
+      if (key === 'defense') {
+        state.player.maxHp += 20;
+        state.player.hp += 20;
+      }
+      if (key === 'mobility') {
+        state.player.maxStamina += 15;
+        state.player.stamina += 15;
+      }
+      AudioEngine.chime();
+      updateHUD();
+      switchModalTab('skills');
+    }
+
+    // =========================================================================
+    // 11. SAVE / LOAD (localStorage)
+    // =========================================================================
+    function saveGame() {
+      try {
+        const payload = {
+          selectedClass: state.selectedClass,
+          player: state.player,
+          skills: state.skills,
+          inventory: state.inventory,
+          quests: state.quests,
+          kattyState: state.kattyState,
+          boss: { hp: state.boss.hp, phase: state.boss.phase, alive: state.boss.alive },
+          pos: [largovRig.root.position.x, largovRig.root.position.z]
+        };
+        localStorage.setItem('barn_barney_save_v1', JSON.stringify(payload));
+        showToast('Game saved to localStorage.', 'emerald');
+      } catch (e) {
+        showToast('Could not save game.', 'red');
+      }
+    }
+
+    function loadGame(fromTitle = false) {
+      try {
+        const raw = localStorage.getItem('barn_barney_save_v1');
+        if (!raw) {
+          showToast('No saved game found.', 'amber');
+          return;
+        }
+        const data = JSON.parse(raw);
+        state.selectedClass = data.selectedClass || state.selectedClass;
+        Object.assign(state.player, data.player);
+        Object.assign(state.skills, data.skills);
+        state.inventory = data.inventory || state.inventory;
+        state.quests = data.quests || state.quests;
+        state.kattyState = data.kattyState || 'warning';
+        if (data.boss) {
+          state.boss.hp = data.boss.hp;
+          state.boss.phase = data.boss.phase;
+          state.boss.alive = data.boss.alive;
+        }
+        if (data.pos) largovRig.root.position.set(data.pos[0], getGroundHeight(data.pos[0], data.pos[1]), data.pos[1]);
+        if (fromTitle) startGame();
+        showToast('Save loaded.', 'emerald');
+        updateHUD();
+      } catch (e) {
+        showToast('Save data corrupted.', 'red');
+      }
+    }
+
+    // =========================================================================
+    // 12. HUD & CANVAS MINI-MAP
+    // =========================================================================
+    const miniCanvas = document.getElementById('minimap-canvas');
+    const miniCtx = miniCanvas.getContext('2d');
+
+    function updateHUD() {
+      const p = state.player;
+      document.getElementById('hud-class').textContent = state.selectedClass;
+      document.getElementById('hud-level').textContent = `Lv.${p.level}`;
+      document.getElementById('hud-gold').textContent = `${p.gold} G`;
+      document.getElementById('hud-sp').textContent = `${p.skillPoints} SP`;
+      document.getElementById('hud-hp-text').textContent = `${p.hp}/${p.maxHp}`;
+      document.getElementById('hud-hp-bar').style.width = `${(p.hp / p.maxHp) * 100}%`;
+      document.getElementById('hud-st-text').textContent = `${Math.round(p.stamina)}/${p.maxStamina}`;
+      document.getElementById('hud-st-bar').style.width = `${(p.stamina / p.maxStamina) * 100}%`;
+      document.getElementById('hud-xp-text').textContent = `${p.xp}/${p.xpToNext}`;
+      document.getElementById('hud-xp-bar').style.width = `${(p.xp / p.xpToNext) * 100}%`;
+      document.getElementById('hud-ammo').textContent = p.reloading ? 'RELOADING...' : `${p.ammo} / ${p.reserveAmmo}`;
+
+      const bossHud = document.getElementById('boss-hud');
+      if (state.boss.alive && largovRig.root.position.distanceTo(barneyRig.root.position) < 48) {
+        bossHud.classList.remove('hidden');
+        document.getElementById('boss-phase').textContent = `PHASE ${state.boss.phase}`;
+        document.getElementById('boss-hp-text').textContent = `${state.boss.hp}/${state.boss.maxHp}`;
+        document.getElementById('boss-hp-bar').style.width = `${(state.boss.hp / state.boss.maxHp) * 100}%`;
+      } else {
+        bossHud.classList.add('hidden');
+      }
+
+      document.getElementById('hud-quests').innerHTML = state.quests.map(q => `
+        <div class="${q.done ? 'opacity-60 line-through' : ''}">
+          <div class="font-semibold text-emerald-100">${q.title}</div>
+          <div class="text-[11px] font-mono-tech text-emerald-400">${q.done ? 'Done' : `${q.progress}/${q.target}`}</div>
+        </div>
+      `).join('');
+    }
+
+    function drawMinimap() {
+      const w = miniCanvas.width, h = miniCanvas.height;
+      miniCtx.clearRect(0, 0, w, h);
+      miniCtx.fillStyle = '#06130f';
+      miniCtx.fillRect(0, 0, w, h);
+      const scale = 1.35;
+      const toMap = (x, z) => [w / 2 + x * scale, h / 2 + z * scale];
+
+      // Barn
+      const [bx, bz] = toMap(0, -26);
+      miniCtx.fillStyle = 'rgba(239,68,68,0.45)';
+      miniCtx.fillRect(bx - 12, bz - 10, 24, 20);
+
+      // Boss
+      if (state.boss.alive) {
+        const [ex, ez] = toMap(barneyRig.root.position.x, barneyRig.root.position.z);
+        miniCtx.fillStyle = '#ef4444';
+        miniCtx.beginPath(); miniCtx.arc(ex, ez, 5, 0, Math.PI * 2); miniCtx.fill();
+      }
+
+      // Katty
+      const [kx, kz] = toMap(kattyRig.root.position.x, kattyRig.root.position.z);
+      miniCtx.fillStyle = '#fbbf24';
+      miniCtx.beginPath(); miniCtx.arc(kx, kz, 3.5, 0, Math.PI * 2); miniCtx.fill();
+
+      // Player
+      const [px, pz] = toMap(largovRig.root.position.x, largovRig.root.position.z);
+      miniCtx.fillStyle = '#34d399';
+      miniCtx.beginPath(); miniCtx.arc(px, pz, 4.5, 0, Math.PI * 2); miniCtx.fill();
+    }
+
+    // =========================================================================
+    // 13. MAIN SIMULATION LOOP
+    // =========================================================================
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const elapsed = clock.getElapsedTime();
+
+      if (state.started && !state.tacticalMode) {
+        // Cooldowns & Reload
+        if (state.player.fireCooldown > 0) state.player.fireCooldown -= dt;
+        if (state.player.invuln > 0) state.player.invuln -= dt;
+        if (muzzleTimer > 0) {
+          muzzleTimer -= dt;
+          if (muzzleTimer <= 0) muzzleFlash.material.opacity = 0;
+        }
+        recoilKick = THREE.MathUtils.lerp(recoilKick, 0, dt * 12);
+
+        if (state.player.reloading) {
+          state.player.reloadTimer -= dt;
+          if (state.player.reloadTimer <= 0) {
+            const needed = state.player.magSize - state.player.ammo;
+            const take = Math.min(needed, state.player.reserveAmmo);
+            state.player.ammo += take;
+            state.player.reserveAmmo -= take;
+            state.player.reloading = false;
+            updateHUD();
+          }
+        }
+
+        // Movement
+        const forward = new THREE.Vector3(-Math.sin(state.player.yaw), 0, -Math.cos(state.player.yaw));
+        const right = new THREE.Vector3(Math.cos(state.player.yaw), 0, -Math.sin(state.player.yaw));
+        const move = new THREE.Vector3();
+        if (keys['KeyW'] || keys['ArrowUp']) move.add(forward);
+        if (keys['KeyS'] || keys['ArrowDown']) move.sub(forward);
+        if (keys['KeyD'] || keys['ArrowRight']) move.add(right);
+        if (keys['KeyA'] || keys['ArrowLeft']) move.sub(right);
+
+        const moving = move.lengthSq() > 0.001;
+        const sprinting = (keys['ShiftLeft'] || keys['ShiftRight']) && moving && state.player.stamina > 4;
+        const speed = (sprinting ? 12.5 : 7.5) * (1 + state.skills.mobility * 0.07);
+
+        if (sprinting) {
+          state.player.stamina = Math.max(0, state.player.stamina - dt * 22);
+        } else {
+          state.player.stamina = Math.min(state.player.maxStamina, state.player.stamina + dt * (14 + state.skills.mobility * 2));
+        }
+
+        if (moving) {
+          move.normalize().multiplyScalar(speed * dt);
+          largovRig.root.position.x = THREE.MathUtils.clamp(largovRig.root.position.x + move.x, -46, 46);
+          largovRig.root.position.z = THREE.MathUtils.clamp(largovRig.root.position.z + move.z, -46, 46);
+          state.player.stepTimer -= dt * (sprinting ? 1.5 : 1.0);
+          if (state.player.stepTimer <= 0 && state.player.grounded) {
+            state.player.stepTimer = 0.42;
+            AudioEngine.step(largovRig.root.position.z < -16);
+          }
+        }
+
+        // Jump & Foot IK Grounding
+        if (keys['Space'] && state.player.grounded) {
+          state.player.velY = 8.2;
+          state.player.grounded = false;
+        }
+        state.player.velY -= 21 * dt;
+        const groundY = getGroundHeight(largovRig.root.position.x, largovRig.root.position.z);
+        largovRig.root.position.y += state.player.velY * dt;
+        if (largovRig.root.position.y <= groundY) {
+          largovRig.root.position.y = groundY;
+          state.player.velY = 0;
+          state.player.grounded = true;
+        }
+
+        // Rig Procedural Animation (Breathing, Aiming, Legs)
+        largovRig.root.rotation.y = state.player.yaw + Math.PI;
+        const breath = Math.sin(elapsed * 2.6) * 0.035;
+        largovRig.spine.rotation.x = breath;
+        largovRig.armR.upperArm.rotation.x = -1.25 - recoilKick - state.player.pitch * 0.6;
+        largovRig.armL.upperArm.rotation.x = -1.12 - recoilKick * 0.7;
+        largovRig.armR.clavicle.rotation.x = THREE.MathUtils.lerp(largovRig.armR.clavicle.rotation.x, -0.15, dt * 8);
+
+        const walkCycle = moving ? elapsed * (sprinting ? 13 : 8.5) : 0;
+        largovRig.legL.hipJoint.rotation.x = Math.sin(walkCycle) * (moving ? 0.65 : 0);
+        largovRig.legR.hipJoint.rotation.x = -Math.sin(walkCycle) * (moving ? 0.65 : 0);
+
+        // Camera Positioning (3rd / 1st Person)
+        if (state.cameraMode === 'first') {
+          const headPos = largovRig.root.position.clone().add(new THREE.Vector3(0, 1.72, 0));
+          camera.position.copy(headPos);
+          camera.rotation.order = 'YXZ';
+          camera.rotation.y = state.player.yaw;
+          camera.rotation.x = state.player.pitch;
+          largovRig.head.visible = false;
+        } else {
+          largovRig.head.visible = true;
+          const offset = new THREE.Vector3(
+            Math.sin(state.player.yaw) * 6.8,
+            3.3 - Math.sin(state.player.pitch) * 2.4,
+            Math.cos(state.player.yaw) * 6.8
+          );
+          const targetCam = largovRig.root.position.clone().add(offset);
+          camera.position.lerp(targetCam, 0.14);
+          camera.lookAt(largovRig.root.position.clone().add(new THREE.Vector3(0, 1.65, 0)));
+        }
+
+        // Katty Kats Disobedience Sequence
+        if (state.kattyState === 'disobeyed') {
+          const toBarn = new THREE.Vector3(0, 0, -21).sub(kattyRig.root.position);
+          if (toBarn.length() > 1.8) {
+            toBarn.normalize();
+            kattyRig.root.position.addScaledVector(toBarn, 6.2 * dt);
+            kattyRig.root.rotation.y = Math.atan2(toBarn.x, toBarn.z);
+            kattyRig.legL.hipJoint.rotation.x = Math.sin(elapsed * 12) * 0.6;
+            kattyRig.legR.hipJoint.rotation.x = -Math.sin(elapsed * 12) * 0.6;
+          } else {
+            state.kattyState = 'lacerated';
+            kattyRig.root.rotation.z = Math.PI / 2;
+            kattyRig.root.position.y = 0.25;
+            AudioEngine.roar();
+            showToast('Katty Kats disobeyed the law and was lacerated by Barney!', 'red');
+          }
+        }
+
+        // Barney Boss AI
+        if (state.boss.alive) {
+          const toPlayer = largovRig.root.position.clone().sub(barneyRig.root.position);
+          toPlayer.y = 0;
+          const dist = toPlayer.length();
+          if (dist < 38) {
+            toPlayer.normalize();
+            const bSpeed = state.boss.phase === 2 ? 6.2 : 3.9;
+            if (dist > 3.6) {
+              barneyRig.root.position.addScaledVector(toPlayer, bSpeed * dt);
+              barneyRig.root.position.y = getGroundHeight(barneyRig.root.position.x, barneyRig.root.position.z);
+              barneyRig.root.rotation.y = Math.atan2(toPlayer.x, toPlayer.z);
+              barneyRig.legL.hipJoint.rotation.x = Math.sin(elapsed * 7) * 0.55;
+              barneyRig.legR.hipJoint.rotation.x = -Math.sin(elapsed * 7) * 0.55;
+            } else {
+              state.boss.attackCooldown -= dt;
+              if (state.boss.attackCooldown <= 0) {
+                state.boss.attackCooldown = state.boss.phase === 2 ? 1.15 : 1.85;
+                barneyRig.jaw.rotation.x = 0.6;
+                AudioEngine.roar();
+                damagePlayer(state.boss.phase === 2 ? 24 : 16);
+              }
+            }
+          }
+          barneyRig.jaw.rotation.x = THREE.MathUtils.lerp(barneyRig.jaw.rotation.x, 0.05, dt * 6);
+          barneyRig.spine.rotation.x = Math.sin(elapsed * 2.1) * 0.07;
+        } else {
+          barneyRig.root.rotation.z = THREE.MathUtils.lerp(barneyRig.root.rotation.z, Math.PI / 2, dt * 3);
+          barneyRig.root.position.y = THREE.MathUtils.lerp(barneyRig.root.position.y, 0.9, dt * 3);
+        }
+
+        // Minion AI
+        minions.forEach(m => {
+          if (!m.userData.alive) return;
+          m.rotation.y += dt * 1.8;
+          const d = m.position.distanceTo(largovRig.root.position);
+          if (d < 22 && d > 2.2) {
+            const dirM = largovRig.root.position.clone().sub(m.position).normalize();
+            m.position.x += dirM.x * 3.4 * dt;
+            m.position.z += dirM.z * 3.4 * dt;
+          } else if (d <= 2.2) {
+            damagePlayer(8);
+          }
+        });
+
+        // Interaction Prompt
+        const prompt = document.getElementById('interact-prompt');
+        if (largovRig.root.position.distanceTo(kattyRig.root.position) < 5.5) {
+          prompt.classList.remove('hidden');
+          document.getElementById('interact-label').textContent = 'to speak with Katty Kats';
+        } else if (largovRig.root.position.distanceTo(clerkMesh.position) < 5.5) {
+          prompt.classList.remove('hidden');
+          document.getElementById('interact-label').textContent = 'to report to Town Clerk';
+        } else {
+          prompt.classList.add('hidden');
+        }
+
+        // Tracers
+        for (let i = tracers.length - 1; i >= 0; i--) {
+          const t = tracers[i];
+          t.userData.life -= dt;
+          t.material.opacity = Math.max(0, t.userData.life / 0.14);
+          if (t.userData.life <= 0) {
+            scene.remove(t);
+            t.geometry.dispose();
+            t.material.dispose();
+            tracers.splice(i, 1);
+          }
+        }
+
+        updateHUD();
+        drawMinimap();
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    window.onload = () => {
+      renderRigDrawer();
+      updateHUD();
+      animate();
+    };
+  </script>
+</body>
+</html>
